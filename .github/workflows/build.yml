@@ -23,7 +23,8 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log
 
       - name: Upload APK (Actions artifact)
         uses: actions/upload-artifact@v4
@@ -40,3 +41,15 @@ jobs:
           gh release create latest FocusLock.apk \
             --title "FocusLock - latest build" \
             --notes "Download FocusLock.apk on your phone and open it to install. Built from ${GITHUB_SHA}."
+
+      - name: Save build log to the build-logs branch (only if the build failed)
+        if: failure()
+        run: |
+          mkdir -p /tmp/logs && cp build.log /tmp/logs/build.log || echo "no log" > /tmp/logs/build.log
+          cd /tmp/logs
+          git init -q -b build-logs
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add build.log
+          git commit -qm "Build log for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" build-logs
