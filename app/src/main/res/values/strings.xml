@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusLock</string>
+    <string name="accessibility_description">FocusLock uses this to see which app is open, so it can send you back to the home screen when you open an app you have blocked. It does not collect, store or send anything you see or type.</string>
+</resources>
