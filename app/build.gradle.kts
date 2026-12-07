@@ -11,8 +11,8 @@ android {
         applicationId = "com.ritvic.focuslock"
         minSdk = 26          // Android 8.0+
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // A fixed signing key is committed so every build can install over the previous one.

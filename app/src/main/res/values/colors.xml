@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#1F1E1D</color>
-    <color name="card">#2B2A27</color>
-    <color name="accent">#D97757</color>
-    <color name="text">#F4F1EA</color>
-    <color name="icon_bg">#D97757</color>
+    <color name="bg">#F4EFE6</color>
+    <color name="surface">#FBF8F3</color>
+    <color name="border">#E2D7C5</color>
+    <color name="text">#3A2A1F</color>
+    <color name="body">#5E4838</color>
+    <color name="muted">#998471</color>
+    <color name="accent">#B85C38</color>
+    <color name="icon_bg">#3A2A1F</color>
 </resources>

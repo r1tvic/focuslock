@@ -107,7 +107,7 @@ class BlockerService : AccessibilityService() {
         // 1. Is this app blocked?
         val block = Store.blockFor(this, pkg, now)
         if (block != null) {
-            kick(pkg, block.until, block.reason, pressBack = false)
+            kick(pkg, block.start, block.until, block.reason, pressBack = false)
             return
         }
 
@@ -124,16 +124,18 @@ class BlockerService : AccessibilityService() {
 
         if (settingsLike) {
             if (hasText(root, appName) || dateTimePageTexts.any { hasText(root, it) }) {
+                val b = Store.latestBlock(this, now)
                 kick(
-                    pkg, Store.latestEnd(this, now),
+                    pkg, b.start, b.until,
                     "Settings that could switch off $appName are locked while a block is running.",
                     pressBack = false
                 )
             }
         } else if (hasText(root, appName) && hasText(root, "Uninstall")) {
             // Launcher's own "Uninstall FocusLock?" pop-up (e.g. Samsung One UI): close it.
+            val b = Store.latestBlock(this, now)
             kick(
-                pkg, Store.latestEnd(this, now),
+                pkg, b.start, b.until,
                 "$appName can't be uninstalled while a block is running.",
                 pressBack = true
             )
@@ -156,7 +158,7 @@ class BlockerService : AccessibilityService() {
             false
         }
 
-    private fun kick(pkg: String, until: Long, reason: String, pressBack: Boolean) {
+    private fun kick(pkg: String, start: Long, until: Long, reason: String, pressBack: Boolean) {
         val nowMs = SystemClock.elapsedRealtime()
         if (nowMs - lastKickAt < 700) return
         lastKickAt = nowMs
@@ -168,6 +170,7 @@ class BlockerService : AccessibilityService() {
                     Intent(this, BlockedActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         .putExtra(BlockedActivity.EXTRA_PKG, pkg)
+                        .putExtra(BlockedActivity.EXTRA_START, start)
                         .putExtra(BlockedActivity.EXTRA_UNTIL, until)
                         .putExtra(BlockedActivity.EXTRA_REASON, reason)
                 )

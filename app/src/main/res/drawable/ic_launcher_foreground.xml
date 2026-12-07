@@ -7,13 +7,13 @@
     <!-- Shackle -->
     <path
         android:pathData="M43,51 V43 a11,11 0 0 1 22,0 V51"
-        android:strokeColor="#FFFFFF"
+        android:strokeColor="#F4EFE6"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
     <!-- Body -->
     <path
-        android:fillColor="#FFFFFF"
+        android:fillColor="#F4EFE6"
         android:pathData="M39,50 H69 a5,5 0 0 1 5,5 V74 a5,5 0 0 1 -5,5 H39 a5,5 0 0 1 -5,-5 V55 a5,5 0 0 1 5,-5 Z" />
     <!-- Keyhole -->
     <path

@@ -1,7 +1,8 @@
 package com.ritvic.focuslock
 
-import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.Editable
@@ -10,8 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -19,7 +18,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 /** Lets you tick the apps to block. Returns the chosen package names. */
-class AppPickerActivity : Activity() {
+class AppPickerActivity : BaseActivity() {
 
     companion object {
         const val EXTRA_SELECTED = "selected"
@@ -31,7 +30,8 @@ class AppPickerActivity : Activity() {
     private var shown: List<AppItem> = emptyList()
     private val selected = LinkedHashSet<String>()
     private lateinit var adapter: BaseAdapter
-    private lateinit var doneButton: Button
+    private lateinit var doneButton: TextView
+    private lateinit var countView: TextView
     private lateinit var search: EditText
     private lateinit var loading: TextView
 
@@ -39,30 +39,33 @@ class AppPickerActivity : Activity() {
         super.onCreate(savedInstanceState)
         intent.getStringArrayListExtra(EXTRA_SELECTED)?.let { selected.addAll(it) }
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Colors.BG)
+        val root = column()
+        root.setBackgroundColor(Palette.BG)
         root.fitsSystemWindows = true
-        root.setPadding(dp(16), dp(10), dp(16), dp(12))
+        root.setPadding(dp(20), dp(8), dp(20), dp(16))
 
-        search = EditText(this)
-        search.hint = "Search apps"
-        search.setTextColor(Colors.TEXT)
-        search.setHintTextColor(Colors.MUTED)
-        search.isSingleLine = true
-        search.background = rounded(Colors.CARD, dp(12).toFloat())
-        search.setPadding(dp(14), dp(12), dp(14), dp(12))
-        root.addView(search, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(topBar("Choose apps"))
+        countView = text("", 15f, Palette.BODY)
+        countView.setPadding(0, dp(6), 0, dp(4))
+        root.addView(countView)
 
-        loading = label("Loading apps…", 14f, Colors.MUTED)
-        loading.setPadding(dp(4), dp(12), 0, 0)
+        search = inputField("Search apps")
+        root.addView(search)
+
+        loading = text("Loading your apps…", 14f, Palette.MUTED)
+        loading.setPadding(dp(4), dp(16), 0, 0)
         root.addView(loading)
 
         val list = ListView(this)
         list.divider = null
-        root.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f).also { it.topMargin = dp(6) })
+        list.dividerHeight = 0
+        list.selector = ColorDrawable(Color.TRANSPARENT)
+        list.isVerticalScrollBarEnabled = false
+        list.clipToPadding = false
+        list.setPadding(0, dp(8), 0, dp(8))
+        root.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f).margins(top = dp(6)))
 
-        doneButton = actionButton("Done") { finishWithResult() }
+        doneButton = primaryButton("Done") { finishWithResult() }
         root.addView(doneButton)
         setContentView(root)
 
@@ -72,10 +75,7 @@ class AppPickerActivity : Activity() {
             override fun getItemId(position: Int): Long = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
                 val row = (convertView as? LinearLayout) ?: makeRow()
-                val item = shown[position]
-                (row.getChildAt(0) as ImageView).setImageDrawable(item.icon)
-                (row.getChildAt(1) as TextView).text = item.name
-                (row.getChildAt(2) as CheckBox).isChecked = item.pkg in selected
+                bindRow(row, shown[position])
                 return row
             }
         }
@@ -84,7 +84,7 @@ class AppPickerActivity : Activity() {
             val pkg = shown[position].pkg
             if (!selected.remove(pkg)) selected.add(pkg)
             adapter.notifyDataSetChanged()
-            updateDone()
+            updateCount()
         }
 
         search.addTextChangedListener(object : TextWatcher {
@@ -95,7 +95,7 @@ class AppPickerActivity : Activity() {
             }
         })
 
-        updateDone()
+        updateCount()
         Thread {
             val apps = loadApps()
             runOnUiThread {
@@ -129,27 +129,40 @@ class AppPickerActivity : Activity() {
     }
 
     private fun makeRow(): LinearLayout {
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(6), dp(8), dp(6), dp(8))
+        val r = row()
+        r.setPadding(dp(12), dp(10), dp(12), dp(10))
+        r.layoutParams = android.widget.AbsListView.LayoutParams(MATCH, WRAP)
 
         val img = ImageView(this)
-        row.addView(img, LinearLayout.LayoutParams(dp(40), dp(40)))
+        r.addView(img, LinearLayout.LayoutParams(dp(42), dp(42)))
 
-        val name = label("", 16f)
+        val name = text("", 16f, Palette.TEXT, Fonts.sansMedium)
         name.setPadding(dp(14), 0, dp(8), 0)
-        row.addView(name, LinearLayout.LayoutParams(0, WRAP, 1f))
+        r.addView(name, LinearLayout.LayoutParams(0, WRAP, 1f))
 
-        val box = CheckBox(this)
-        box.isClickable = false
-        box.isFocusable = false
-        row.addView(box, LinearLayout.LayoutParams(WRAP, WRAP))
-        return row
+        val check = text("", 14f, Palette.ON_DARK, Fonts.sansBold)
+        check.gravity = Gravity.CENTER
+        r.addView(check, LinearLayout.LayoutParams(dp(26), dp(26)))
+        return r
     }
 
-    private fun updateDone() {
-        doneButton.text = if (selected.isEmpty()) "Done" else "Done · ${selected.size} selected"
+    private fun bindRow(row: LinearLayout, item: AppItem) {
+        val on = item.pkg in selected
+        row.background = roundRect(if (on) Palette.ACCENT_SOFT else Color.TRANSPARENT, dpf(16f))
+        (row.getChildAt(0) as ImageView).setImageDrawable(item.icon)
+        (row.getChildAt(1) as TextView).text = item.name
+        val check = row.getChildAt(2) as TextView
+        check.text = if (on) "✓" else ""
+        check.background = if (on) oval(Palette.ACCENT) else oval(Color.TRANSPARENT, Palette.BORDER, dp(2))
+    }
+
+    private fun updateCount() {
+        countView.text = when (selected.size) {
+            0 -> "Tap the apps you want to block."
+            1 -> "1 app selected"
+            else -> "${selected.size} apps selected"
+        }
+        doneButton.text = if (selected.isEmpty()) "Done" else "Done · ${selected.size}"
     }
 
     private fun finishWithResult() {

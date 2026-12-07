@@ -1,22 +1,22 @@
 package com.ritvic.focuslock
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.widget.Button
+import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Calendar
 
 /** Create or edit a repeating block window. A schedule can't be edited or deleted while it's running. */
-class ScheduleActivity : Activity() {
+class ScheduleActivity : BaseActivity() {
 
     companion object {
         const val EXTRA_ID = "id"
+        private val FULL_DAYS = arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     }
 
     private var scheduleId = -1L
@@ -24,18 +24,18 @@ class ScheduleActivity : Activity() {
     private var startMin = 23 * 60
     private var endMin = 7 * 60
     private val dayOn = BooleanArray(7) { true }
-    private val dayChips = ArrayList<TextView>()
+    private val dayViews = ArrayList<TextView>()
 
     private lateinit var nameEdit: EditText
-    private lateinit var appsText: TextView
-    private lateinit var startButton: Button
-    private lateinit var endButton: Button
+    private lateinit var appsBox: LinearLayout
+    private lateinit var startTime: TextView
+    private lateinit var endTime: TextView
+    private lateinit var endNote: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scheduleId = intent.getLongExtra(EXTRA_ID, -1L)
         val existing = if (scheduleId >= 0) Store.schedule(this, scheduleId) else null
-        title = if (existing == null) "New schedule" else "Edit schedule"
 
         if (existing != null) {
             if (existing.isActive(Calendar.getInstance())) {
@@ -56,24 +56,26 @@ class ScheduleActivity : Activity() {
             savedInstanceState.getBooleanArray("days")?.copyInto(dayOn)
         }
 
-        val col = screen()
+        val page = screen()
+        page.addView(
+            topBar(
+                if (existing == null) "New schedule" else "Edit schedule",
+                "Blocks your chosen apps at the same time on the days you pick."
+            )
+        )
 
-        // Name
-        col.addView(sectionTitle("Name"))
-        nameEdit = EditText(this)
+        // ---------- Name ----------
+        page.addView(sectionHeader("Name"))
+        nameEdit = inputField("e.g. Night, Study hours")
         nameEdit.setText(existing?.name ?: "Night")
-        nameEdit.setTextColor(Colors.TEXT)
-        nameEdit.isSingleLine = true
-        nameEdit.background = rounded(Colors.CARD, dp(12).toFloat())
-        nameEdit.setPadding(dp(14), dp(12), dp(14), dp(12))
-        col.addView(nameEdit, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(6) })
+        page.addView(nameEdit)
 
-        // Apps
-        col.addView(sectionTitle("Apps to block"))
-        val appsCard = card()
-        appsText = label("", 15f)
-        appsCard.addView(appsText)
-        appsCard.addView(actionButton("Choose apps", Colors.CARD2) {
+        // ---------- Apps ----------
+        page.addView(sectionHeader("Apps to block"))
+        val appsCard = surface()
+        appsBox = column()
+        appsCard.addView(appsBox)
+        appsCard.addView(secondaryButton("Choose apps") {
             @Suppress("DEPRECATION")
             startActivityForResult(
                 Intent(this, AppPickerActivity::class.java)
@@ -81,49 +83,70 @@ class ScheduleActivity : Activity() {
                 1
             )
         })
-        col.addView(appsCard)
+        page.addView(appsCard)
 
-        // Times
-        col.addView(sectionTitle("When"))
-        val timeCard = card()
-        timeCard.addView(label("From", 13f, Colors.MUTED))
-        startButton = actionButton("", Colors.CARD2) { pickTime(true) }
-        timeCard.addView(startButton)
-        timeCard.addView(label("Until", 13f, Colors.MUTED).also { it.setPadding(0, dp(10), 0, 0) })
-        endButton = actionButton("", Colors.CARD2) { pickTime(false) }
-        timeCard.addView(endButton)
-        timeCard.addView(
-            label("If the end is earlier than the start, the block runs overnight (e.g. 11 PM – 7 AM).", 12f, Colors.MUTED)
-                .also { it.setPadding(0, dp(8), 0, 0) }
-        )
-        col.addView(timeCard)
+        // ---------- Time ----------
+        page.addView(sectionHeader("Time"))
+        val times = row(Gravity.TOP)
+        val fromTile = timeTile("From") { pickTime(true) }
+        startTime = fromTile.getChildAt(1) as TextView
+        val toTile = timeTile("Until") { pickTime(false) }
+        endTime = toTile.getChildAt(1) as TextView
+        endNote = text("", 12.5f, Palette.ACCENT, Fonts.sansMedium)
+        toTile.addView(endNote)
+        times.addView(fromTile, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.rightMargin = dp(6) })
+        times.addView(toTile, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.leftMargin = dp(6) })
+        page.addView(times)
 
-        // Days
-        col.addView(sectionTitle("On these days"))
-        val daysCard = card()
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
+        // ---------- Days ----------
+        page.addView(sectionHeader("Repeat on"))
+        val daysCard = surface(padDp = 16)
+        val dayRow = row()
+        dayRow.gravity = Gravity.CENTER
+        val letters = arrayOf("M", "T", "W", "T", "F", "S", "S")
         for (i in 0..6) {
-            val c = chip(Schedule.DAY_NAMES[i]) {
+            val d = text(letters[i], 14f, Palette.TEXT, Fonts.sansSemi)
+            d.gravity = Gravity.CENTER
+            d.contentDescription = FULL_DAYS[i]
+            d.setOnClickListener {
                 dayOn[i] = !dayOn[i]
                 refreshDays()
             }
-            dayChips.add(c)
-            row.addView(c)
+            val lp = LinearLayout.LayoutParams(0, dp(40), 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            dayRow.addView(d, lp)
+            dayViews.add(d)
         }
-        daysCard.addView(row)
-        col.addView(daysCard)
+        daysCard.addView(dayRow)
 
-        col.addView(actionButton("Save schedule") { save() }.also {
-            (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(20)
-        })
+        val quick = row()
+        quick.setPadding(0, dp(14), 0, 0)
+        quick.addView(choiceChip("Every day") { setDays(0b1111111) })
+        quick.addView(choiceChip("Weekdays") { setDays(0b0011111) })
+        quick.addView(choiceChip("Weekends") { setDays(0b1100000) })
+        daysCard.addView(quick)
+        page.addView(daysCard)
+
+        // ---------- Actions ----------
+        page.addView(space(10))
+        page.addView(primaryButton(if (existing == null) "Create schedule" else "Save changes") { save() })
         if (existing != null) {
-            col.addView(actionButton("Delete schedule", Colors.CARD2) { confirmDelete() })
+            page.addView(ghostButton("Delete schedule", Palette.BAD) { confirmDelete() })
         }
 
         refreshApps()
         refreshTimes()
         refreshDays()
+    }
+
+    private fun timeTile(label: String, onClick: () -> Unit): LinearLayout {
+        val tile = surface(padDp = 16)
+        tile.tappable(Palette.SURFACE, Palette.BORDER, 22f) { onClick() }
+        tile.addView(overline(label))
+        val t = text("", 26f, Palette.TEXT, Fonts.serifMedium)
+        t.setPadding(0, dp(6), 0, dp(2))
+        tile.addView(t)
+        return tile
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -146,17 +169,39 @@ class ScheduleActivity : Activity() {
         ).show()
     }
 
+    private fun setDays(mask: Int) {
+        for (i in 0..6) dayOn[i] = ((mask shr i) and 1) == 1
+        refreshDays()
+    }
+
     private fun refreshApps() {
-        appsText.text = appsSummary(apps)
+        appsBox.removeAllViews()
+        if (apps.isEmpty()) {
+            appsBox.addView(text("No apps chosen yet.", 14f, Palette.MUTED))
+        } else {
+            appsBox.addView(iconStack(apps, 34, 6))
+            appsBox.addView(
+                text(appsSummary(apps), 15f, Palette.TEXT, Fonts.sansMedium).also { it.setPadding(0, dp(10), 0, 0) }
+            )
+        }
     }
 
     private fun refreshTimes() {
-        startButton.text = fmtMinOfDay(startMin)
-        endButton.text = if (endMin <= startMin) "${fmtMinOfDay(endMin)} (next day)" else fmtMinOfDay(endMin)
+        startTime.text = fmtMinOfDay(startMin)
+        endTime.text = fmtMinOfDay(endMin)
+        endNote.text = if (endMin <= startMin) "next day" else ""
     }
 
     private fun refreshDays() {
-        for (i in 0..6) dayChips[i].setChipOn(dayOn[i])
+        for (i in 0..6) {
+            val v = dayViews[i]
+            val on = dayOn[i]
+            v.pressable(
+                if (on) oval(Palette.ESPRESSO) else oval(Palette.SURFACE, Palette.BORDER, dp(1)),
+                if (on) Palette.RIPPLE_ON_DARK else Palette.RIPPLE
+            )
+            v.setTextColor(if (on) Palette.ON_DARK else Palette.MUTED)
+        }
     }
 
     @Deprecated("Uses the classic activity result API to avoid extra libraries")
@@ -222,6 +267,7 @@ class ScheduleActivity : Activity() {
         if (stillLocked()) return
         AlertDialog.Builder(this)
             .setTitle("Delete this schedule?")
+            .setMessage("It will stop blocking apps.")
             .setPositiveButton("Delete") { _, _ ->
                 if (!stillLocked()) {
                     Store.deleteSchedule(this, scheduleId)

@@ -31,6 +31,18 @@ data class Schedule(
         }
     }
 
+    /** When the currently running window started. Only meaningful while isActive() is true. */
+    fun currentStart(cal: Calendar): Long {
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val start = cal.clone() as Calendar
+        start.set(Calendar.HOUR_OF_DAY, startMin / 60)
+        start.set(Calendar.MINUTE, startMin % 60)
+        start.set(Calendar.SECOND, 0)
+        start.set(Calendar.MILLISECOND, 0)
+        if (startMin > endMin && nowMin < endMin) start.add(Calendar.DAY_OF_MONTH, -1)
+        return start.timeInMillis
+    }
+
     /** When the currently running window ends. Only meaningful while isActive() is true. */
     fun currentEnd(cal: Calendar): Long {
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
@@ -51,15 +63,17 @@ data class Schedule(
     }
 }
 
-data class Block(val until: Long, val reason: String)
+data class Block(val start: Long, val until: Long, val reason: String)
 
 /** All app data lives in one SharedPreferences file, cached in memory for the blocking service. */
 object Store {
     private const val PREFS = "focuslock"
     private const val KEY_TIMERS = "timers"
     private const val KEY_SCHEDULES = "schedules"
+    private const val KEY_TIMER_STARTS = "timer_starts"
 
     @Volatile private var timersCache: Map<String, Long>? = null
+    @Volatile private var startsCache: Map<String, Long>? = null
     @Volatile private var schedulesCache: List<Schedule>? = null
 
     private fun prefs(c: Context) =
@@ -76,11 +90,30 @@ object Store {
         return map
     }
 
-    private fun writeTimers(c: Context, map: Map<String, Long>) {
+    /** package -> when its current timer block started (for progress display). */
+    fun timerStarts(c: Context): Map<String, Long> {
+        startsCache?.let { return it }
+        val obj = JSONObject(prefs(c).getString(KEY_TIMER_STARTS, "{}") ?: "{}")
+        val map = HashMap<String, Long>()
+        for (key in obj.keys()) map[key] = obj.getLong(key)
+        startsCache = map
+        return map
+    }
+
+    private fun toJson(map: Map<String, Long>): String {
         val obj = JSONObject()
         for ((k, v) in map) obj.put(k, v)
-        prefs(c).edit().putString(KEY_TIMERS, obj.toString()).commit()
+        return obj.toString()
+    }
+
+    private fun writeTimers(c: Context, map: Map<String, Long>, starts: Map<String, Long>) {
+        val keptStarts = starts.filterKeys { it in map }
+        prefs(c).edit()
+            .putString(KEY_TIMERS, toJson(map))
+            .putString(KEY_TIMER_STARTS, toJson(keptStarts))
+            .commit()
         timersCache = HashMap(map)
+        startsCache = HashMap(keptStarts)
     }
 
     /** Adds a timer block. An existing block is only ever extended, never shortened. */
@@ -88,15 +121,20 @@ object Store {
     fun addTimer(c: Context, pkgs: Collection<String>, until: Long) {
         val now = System.currentTimeMillis()
         val map = timers(c).filterValues { it > now }.toMutableMap()
-        for (p in pkgs) map[p] = maxOf(map[p] ?: 0L, until)
-        writeTimers(c, map)
+        val starts = timerStarts(c).toMutableMap()
+        for (p in pkgs) {
+            if (map[p] == null) starts[p] = now
+            map[p] = maxOf(map[p] ?: 0L, until)
+        }
+        writeTimers(c, map, starts)
     }
 
     /** Moves every timer by delta ms. Used when the phone clock is changed, so the remaining time stays the same. */
     @Synchronized
     fun shiftTimers(c: Context, delta: Long) {
         val map = timers(c).mapValues { it.value + delta }
-        writeTimers(c, map)
+        val starts = timerStarts(c).mapValues { it.value + delta }
+        writeTimers(c, map, starts)
     }
 
     // ---------- Schedules ----------
@@ -158,7 +196,7 @@ object Store {
     /** Returns the block for this app right now, or null if it may be opened. */
     fun blockFor(c: Context, pkg: String, now: Long = System.currentTimeMillis()): Block? {
         val t = timers(c)[pkg]
-        var best: Block? = if (t != null && t > now) Block(t, "Focus timer") else null
+        var best: Block? = if (t != null && t > now) Block(timerStarts(c)[pkg] ?: now, t, "Focus session") else null
         var cal: Calendar? = null
         for (s in schedules(c)) {
             if (pkg !in s.packages) continue
@@ -166,7 +204,7 @@ object Store {
             if (s.isActive(calendar)) {
                 val end = s.currentEnd(calendar)
                 val current = best
-                if (current == null || end > current.until) best = Block(end, "Schedule: ${s.name}")
+                if (current == null || end > current.until) best = Block(s.currentStart(calendar), end, "Schedule · ${s.name}")
             }
         }
         return best
@@ -190,7 +228,7 @@ object Store {
         return schedules.any { it.packages.isNotEmpty() && it.isActive(cal) }
     }
 
-    /** The latest end time among all running blocks (used for the "settings locked" screen). */
-    fun latestEnd(c: Context, now: Long = System.currentTimeMillis()): Long =
-        activeBlocks(c, now).values.maxOfOrNull { it.until } ?: now
+    /** The running block that ends last (used for the "settings locked" screen). */
+    fun latestBlock(c: Context, now: Long = System.currentTimeMillis()): Block =
+        activeBlocks(c, now).values.maxByOrNull { it.until } ?: Block(now, now, "")
 }
